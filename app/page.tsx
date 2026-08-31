@@ -1,39 +1,11 @@
-"use client";
-import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useCartStore } from "@/lib/cartStore";
-import { useWishlistStore } from "@/lib/wishlistStore";
 import { ProductCard } from "@/components/ProductCard";
-import Loader from "@/components/ui/Loader";
 import Navbar from "@/components/Navbar";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-interface Product {
-  id: number;
-  name: string;
-  price: number;
-  mrp: number;
-  rating: number;
-  reviews: number;
-  badge: string;
-  badgeColor: string;
-  bg: string;
-  accent: string;
-  images?: { id: number; image_url: string; alt?: string }[];
-}
+import ShopByCategory from "@/components/ShopByCategory";
+import HeroSection from "@/components/HeroSection";
+import db from "@/lib/db";
 
 // ─── Static Data ──────────────────────────────────────────────────────────────
-const CATEGORIES = ["All", "Earrings", "Necklaces", "Rings", "Bangles", "Bracelets", "Anklets"];
-
-const CATEGORY_CARDS = [
-  { name: "Earrings", count: 240, emoji: "💎", bg: "bg-rose-50", ring: "ring-rose-200" },
-  { name: "Necklaces", count: 185, emoji: "📿", bg: "bg-amber-50", ring: "ring-amber-200" },
-  { name: "Rings", count: 320, emoji: "💍", bg: "bg-purple-50", ring: "ring-purple-200" },
-  { name: "Bangles", count: 150, emoji: "🔮", bg: "bg-blue-50", ring: "ring-blue-200" },
-  { name: "Bracelets", count: 198, emoji: "✨", bg: "bg-green-50", ring: "ring-green-200" },
-  { name: "Anklets", count: 112, emoji: "🌸", bg: "bg-pink-50", ring: "ring-pink-200" },
-];
-
 const BGS = [
   { bg: "bg-amber-50", accent: "from-amber-100" },
   { bg: "bg-rose-50", accent: "from-rose-100" },
@@ -52,148 +24,106 @@ const TRUST = [
 ];
 
 export default function Home() {
-  const [activeCategory, setActiveCategory] = useState("All");
-  const items = useCartStore(s => s.items);
-  const cartCount = items.reduce((s, i) => s + i.qty, 0);
-  const wishCount = useWishlistStore(s => s.items.length);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+  // 1. Fetch Hero Data
+  const heroProductsRaw = db.prepare(`
+    SELECT
+      p.id, p.name, c.name as category, p.price, p.mrp,
+      ROUND(AVG(r.rating), 1) as avg_rating,
+      COUNT(r.id) as review_count
+    FROM products p
+    LEFT JOIN categories c ON p.category_id = c.id
+    LEFT JOIN reviews r ON r.product_id = p.id
+    WHERE p.is_featured = 1 AND p.is_active = 1 AND p.stock > 0
+    GROUP BY p.id
+    ORDER BY p.created_at DESC
+    LIMIT 5
+  `).all() as any[];
 
-  useEffect(() => {
-    fetch("/api/products?featured=1")
-      .then(r => r.json())
-      .then(({ success, data }) => {
-        if (success) {
-          setProducts(data.slice(0, 8).map((p: any, i: number) => {
-            const disc = Math.round(((p.mrp - p.price) / p.mrp) * 100);
-            return {
-              id: p.id,
-              name: p.name,
-              price: p.price / 100,
-              mrp: p.mrp / 100,
-              rating: 4.5 + (Math.random() * 0.5),
-              reviews: Math.floor(Math.random() * 300) + 50,
-              badge: disc > 0 ? `${disc}% OFF` : "New",
-              badgeColor: disc > 0 ? "bg-[#8B1D2C]" : "bg-[#2C2C2A]",
-              images: p.images,
-              ...BGS[i % BGS.length]
-            };
-          }));
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const heroBadges = [
+    { badge: "New arrival", badgeColor: "#7B1C2E" },
+    { badge: "Trending", badgeColor: "#0F6E56" },
+    { badge: "Best seller", badgeColor: "#854F0B" },
+    { badge: "Festival pick", badgeColor: "#2C1810" },
+    { badge: "Limited", badgeColor: "#C9A96E" }
+  ];
+
+  const optimizeUrl = (url: string) => {
+    if (url && url.includes('/upload/')) {
+      return url.replace('/upload/', '/upload/c_fill,g_auto,w_760,h_500,f_webp,q_auto/');
+    }
+    return url;
+  };
+
+  const slides = heroProductsRaw.map((p, i) => {
+    const images = db.prepare(`SELECT image_url FROM product_images WHERE product_id = ? ORDER BY sort_order ASC`).all(p.id) as any[];
+    return {
+      id: p.id,
+      name: p.name,
+      category: p.category || "Jewellery",
+      price: p.price,
+      mrp: p.mrp,
+      avg_rating: p.avg_rating || 4.8,
+      review_count: p.review_count || 0,
+      images: images.map(img => optimizeUrl(img.image_url)),
+      ...heroBadges[i % heroBadges.length]
+    };
+  });
+
+  // 2. Fetch Stats
+  const productCountRow = db.prepare('SELECT COUNT(*) as c FROM products WHERE is_active=1').get() as any;
+  const productCount = productCountRow ? productCountRow.c : 0;
+  
+  const orderCountRow = db.prepare('SELECT COUNT(DISTINCT user_id) as c FROM orders').get() as any;
+  const customerCount = orderCountRow ? orderCountRow.c : 0;
+
+  // 4. Fetch Hero Campaign Setting
+  let campaignImage = "https://images.unsplash.com/photo-1599643478514-4a4204561845?q=80&w=2000";
+  try {
+    const heroImageRow = db.prepare("SELECT value FROM settings WHERE key = 'hero_campaign_image'").get() as { value: string } | undefined;
+    if (heroImageRow) campaignImage = heroImageRow.value;
+  } catch (e) {
+    console.log("Settings table not initialized yet.");
+  }
+
+
+  // 3. Fetch Trending Products
+  const trendingProductsRaw = db.prepare(`
+    SELECT p.* FROM products p
+    WHERE p.is_featured = 1 AND p.is_active = 1
+    ORDER BY p.created_at DESC
+    LIMIT 8
+  `).all() as any[];
+
+  const products = trendingProductsRaw.map((p, i) => {
+    const images = db.prepare(`SELECT * FROM product_images WHERE product_id = ? ORDER BY sort_order ASC`).all(p.id) as any[];
+    const disc = Math.round(((p.mrp - p.price) / p.mrp) * 100);
+    return {
+      id: p.id,
+      name: p.name,
+      price: p.price / 100,
+      mrp: p.mrp / 100,
+      rating: 4.5 + (Math.random() * 0.5),
+      reviews: Math.floor(Math.random() * 300) + 50,
+      badge: disc > 0 ? `${disc}% OFF` : "New",
+      badgeColor: disc > 0 ? "bg-[#8B1D2C]" : "bg-[#2C2C2A]",
+      images: images,
+      ...BGS[i % BGS.length]
+    };
+  });
 
   return (
     <div className="min-h-screen bg-[#F9F7F4]">
       <Navbar />
 
       <main>
-        {/* Category Pills */}
-        {/* <div className="sticky top-14 z-40 bg-white/80 backdrop-blur-md border-b border-gray-50 px-4 py-2 overflow-x-auto no-scrollbar">
-          <div className="flex gap-2 w-max mx-auto">
-            {CATEGORIES.map(cat => (
-              <button
-                key={cat}
-                id={`cat-pill-${cat.toLowerCase()}`}
-                onClick={() => setActiveCategory(cat)}
-                className={`px-4 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-200 ${activeCategory === cat
-                  ? "bg-[#8B1D2C] text-white shadow-md"
-                  : "bg-white text-[#2C2C2A] border border-gray-100 hover:border-gray-300"
-                  }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div> */}
-
         {/* ── HERO ── */}
-        <section className="relative overflow-hidden bg-[#F9F7F4] px-4 pt-10 pb-12 md:pt-16 md:pb-20">
-          <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center gap-8">
-            <div className="flex-1 text-center md:text-left animate-fade-up">
-              <span className="inline-block text-[#8B1D2C] text-sm font-semibold tracking-widest uppercase mb-3">
-                ✦ New arrivals this week
-              </span>
-              <h1 className="font-serif text-4xl sm:text-5xl lg:text-6xl font-bold text-[#2C2C2A] leading-tight mb-4">
-                Sparkling styles,<br />
-                <span className="italic text-[#8B1D2C]">pocket-friendly</span> prices
-              </h1>
-              <p className="text-[#888780] text-base sm:text-lg mb-8 max-w-md mx-auto md:mx-0">
-                Earrings, necklaces &amp; more starting from <span className="font-bold text-[#2C2C2A]">₹299</span>
-              </p>
-              <div className="flex flex-col sm:flex-row gap-3 justify-center md:justify-start">
-                <Link id="hero-shop-now" href="/shop" className="px-8 py-3.5 rounded-full bg-[#2C2C2A] text-white font-semibold text-sm hover:bg-[#3d3d3a] active:scale-95 transition-all duration-200 shadow-lg shadow-charcoal/20">
-                  Shop now →
-                </Link>
-                <Link id="hero-lookbook" href="/shop" className="px-8 py-3.5 rounded-full border-2 border-[#2C2C2A] text-[#2C2C2A] font-semibold text-sm hover:bg-[#2C2C2A] hover:text-white active:scale-95 transition-all duration-200">
-                  Explore Collections
-                </Link>
-              </div>
-            </div>
-
-            <div className="flex-shrink-0 relative w-64 h-64 sm:w-80 sm:h-80 group">
-              {products.length > 0 && products[0].images && products[0].images.length > 0 ? (
-                <Link href={`/product/${products[0].id}`} className="block relative w-full h-full">
-                  <div className="absolute inset-0 rounded-full bg-gradient-to-br from-[#F5D6E2] to-[#8B1D2C]/20 animate-pulse" style={{ animationDuration: "4s" }} />
-                  <div className="absolute top-4 left-4 right-4 bottom-4 rounded-full bg-white shadow-2xl overflow-hidden flex items-center justify-center border-4 border-white/50 group-hover:scale-105 transition-transform duration-500 p-6 sm:p-10">
-                    <img
-                      src={products[0].images[0].image_url}
-                      alt={products[0].name}
-                      className="w-full h-full object-cover select-none"
-                    />
-                    <div className="absolute bottom-6 right-6 bg-[#2C2C2A] text-white px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-xl animate-bounce">
-                      ₹{products[0].price}
-                    </div>
-                  </div>
-                  <div className="absolute -top-2 -right-2 w-12 h-12 rounded-full bg-[#8B1D2C]/30 backdrop-blur-md animate-float" />
-                  <div className="absolute -bottom-2 -left-2 w-16 h-16 rounded-full bg-amber-200/40 animate-float" style={{ animationDelay: "1s" }} />
-                </Link>
-              ) : (
-                <>
-                  <div className="absolute inset-0 rounded-full bg-gradient-to-br from-[#F5D6E2] to-[#8B1D2C]/20 animate-pulse" style={{ animationDuration: "3s" }} />
-                  <div className="absolute top-6 left-6 right-6 bottom-6 rounded-full bg-gradient-to-br from-amber-100 to-rose-100 flex items-center justify-center shadow-xl">
-                    <div className="text-7xl select-none">💍</div>
-                  </div>
-                  <div className="absolute -top-3 -right-3 w-14 h-14 rounded-full bg-[#8B1D2C]/25 backdrop-blur-sm" />
-                  <div className="absolute -bottom-4 -left-4 w-10 h-10 rounded-full bg-amber-300/40" />
-                  <div className="absolute top-1/2 -right-8 w-6 h-6 rounded-full bg-[#8B1D2C]/40" />
-                </>
-              )}
-            </div>
-          </div>
-          <div className="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-[#8B1D2C]/8 blur-3xl" />
-          <div className="pointer-events-none absolute bottom-0 left-0 w-60 h-60 rounded-full bg-amber-200/20 blur-3xl" />
-        </section>
+        <HeroSection 
+          slides={slides} 
+          campaignImage={campaignImage}
+        />
 
         {/* ── CATEGORY GRID ── */}
-        <section className="max-w-6xl mx-auto px-4 py-12">
-          <div className="flex items-end justify-between mb-6">
-            <div>
-              <p className="text-[#8B1D2C] text-xs font-semibold uppercase tracking-widest mb-1">Browse by style</p>
-              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#2C2C2A]">Shop by Category</h2>
-            </div>
-            <Link id="cat-view-all" href="/shop" className="text-sm font-medium text-[#8B1D2C] hover:underline underline-offset-2">View all</Link>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-            {CATEGORY_CARDS.map(cat => (
-              <Link
-                key={cat.name}
-                id={`cat-card-${cat.name.toLowerCase()}`}
-                href={`/category/${cat.name.toLowerCase()}`}
-                className={`group ${cat.bg} ${cat.ring} ring-1 rounded-2xl p-5 flex flex-col items-center justify-center gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 text-center`}
-              >
-                <div className="w-16 h-16 rounded-full bg-white shadow-sm flex items-center justify-center text-3xl group-hover:scale-110 transition-transform duration-300">
-                  {cat.emoji}
-                </div>
-                <div>
-                  <p className="font-semibold text-[#2C2C2A] text-sm">{cat.name}</p>
-                  <p className="text-[#888780] text-xs mt-0.5">{cat.count} styles</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
+        <ShopByCategory />
 
         {/* ── TRENDING PRODUCTS ── */}
         <section className="max-w-6xl mx-auto px-4 py-4 pb-12">
@@ -205,12 +135,8 @@ export default function Home() {
             <Link id="products-view-all" href="/shop" className="text-sm font-medium text-[#8B1D2C] hover:underline underline-offset-2">View all →</Link>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2 sm:gap-3">
-            {loading ? (
-              <div className="col-span-full py-10 flex justify-center">
-                <Loader size="md" />
-              </div>
-            ) : products.length > 0 ? (
-              products.map(p => <ProductCard key={p.id} p={p} />)
+            {products.length > 0 ? (
+              products.map((p) => <ProductCard key={p.id} p={p} />)
             ) : (
               <div className="col-span-full py-10 text-center text-[#888780]">No products found.</div>
             )}

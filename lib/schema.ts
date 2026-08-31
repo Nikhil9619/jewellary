@@ -173,6 +173,21 @@ export function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_cart_user         ON cart(user_id);
     CREATE INDEX IF NOT EXISTS idx_wishlist_user     ON wishlist(user_id);
 
+    -- =====================
+    -- SETTINGS TABLE
+    -- =====================
+    CREATE TABLE IF NOT EXISTS settings (
+      key         TEXT PRIMARY KEY,
+      value       TEXT NOT NULL,
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Initialize default hero campaign image
+    INSERT OR IGNORE INTO settings (key, value) VALUES (
+      'hero_campaign_image', 
+      'https://images.unsplash.com/photo-1599643478514-4a4204561845?q=80&w=2000&auto=format&fit=crop'
+    );
+
   `)
 
   console.log('✅ Jewelova database initialized successfully.')

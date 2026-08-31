@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond } from 'next/font/google'
+import { Cormorant_Garamond, Roboto } from 'next/font/google'
 import "./globals.css";
 
 const cormorant = Cormorant_Garamond({
@@ -7,6 +7,13 @@ const cormorant = Cormorant_Garamond({
   weight: ['400', '500', '600', '700'],
   style: ['normal', 'italic'],
   variable: '--font-cormorant',
+})
+
+const roboto = Roboto({
+  subsets: ['latin'],
+  weight: ['300', '400', '500', '700'],
+  style: ['normal', 'italic'],
+  variable: '--font-roboto',
 })
 
 export const metadata: Metadata = {
@@ -30,8 +37,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={cormorant.variable}>
-      <body className="antialiased font-[family-name:var(--font-cormorant)] bg-[#FDFAF6] text-[#5C3A1E]">
+    <html lang="en" className={`${cormorant.variable} ${roboto.variable}`}>
+      <body className="antialiased font-[family-name:var(--font-roboto)] bg-[#FDFAF6] text-[#5C3A1E] overflow-x-hidden">
         <NextTopLoader 
           color="#7B1C2E"
           initialPosition={0.08}

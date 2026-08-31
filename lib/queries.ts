@@ -260,3 +260,12 @@ export const reviewQueries = {
       FROM reviews WHERE product_id = ?
     `).get(product_id) as { avg_rating: number; count: number; r5:number; r4:number; r3:number; r2:number; r1:number },
 }
+
+// ─── SETTINGS ───────────────────────────────────────────────────────────────
+export const settingQueries = {
+  get: (key: string) =>
+    db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined,
+  
+  set: (key: string, value: string) =>
+    db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))").run(key, value),
+}
